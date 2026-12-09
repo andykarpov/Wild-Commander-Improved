@@ -124,9 +124,10 @@ bool avi_feed()
     wc_map_buffer(avi_cache_head);
     data = fs_buf + avi_cache_pos;
     // Звук FT812 идёт тем же SPI и временно меняет байты блока: только до DMA.
-    if (avi_pcm_rate && !pcm_gs && !pcm_tee(data, count, avi_pos)) return false;
+    // ESP: в кольцо дополнительного банка, тоже до DMA (SPI свободен).
+    if (avi_pcm_rate && pcm_gs != 1 && !pcm_tee(data, count, avi_pos)) return false;
     while (tail < padded) data[tail++] = 0;
-    if (avi_pcm_rate && pcm_gs)
+    if (avi_pcm_rate && pcm_gs == 1)
     {
       // GS: DMA блока в media FIFO идёт, пока процессор разбирает тот же
       // блок и отдаёт звук в GS. Ожидание GS прячется за передачей SPI;
@@ -477,6 +478,40 @@ void avi_first()
   avi.size = filesize;
 }
 
+// Куда идёт звук (avi.sink, avi.align, pcm_gs), по strh и WAVEFORMATEX
+// (ESP_WFX первой страницы буфера) из разбора заголовка: в банке изображений
+// на это нет места. PCM8 моно — на GS, если драйвер загружен, а частота не
+// выше частоты его прерываний (шаг фазы должен уместиться в 16 бит). Иначе —
+// плеер ESP32 (бит 6 ft_state: найден при входе): PCM, IMA ADPCM, A-law и
+// mu-law, моно и стерео, если байтов в секунду не больше 65535. Иначе PCM8 —
+// звуковому блоку FT812, если кадры не заходят на его кольцо. false — звук
+// плеер сам не выводит: ролик идёт штатным CMD_PLAYVIDEO со звуком.
+bool avi_sound()
+{
+  u16 *w = (u16*)ESP_WFX;
+  u32 bps;
+  avi.sink = 0; avi.align = 1;
+  if (w[0] == 1 && w[1] == 1 && w[6] == 1 && w[7] == 8 && avi.a_scale == 1 &&
+      avi.a_rate && avi.a_rate <= 48000 &&
+      *(u32*)(w + 2) == avi.a_rate && *(u32*)(w + 4) == avi.a_rate)
+  {
+    avi_pcm_rate = avi.a_rate; avi_pcm_total = avi.a_len;
+    avi.sink = gs_loaded && avi_pcm_rate <= GS_INT_HZ;
+  }
+  if (!avi.sink && (ft_state & 0x40) &&
+      (w[0] == 1 || w[0] == 0x11 || w[0] == 6 || w[0] == 7) &&
+      w[1] && w[1] <= 2 && avi.a_scale && avi.a_ss == w[6])
+  {
+    bps = avi.a_rate * avi.a_ss / avi.a_scale;
+    if (bps && bps <= 0xFFFF)
+    {
+      avi.sink = 2; avi.align = w[6];
+      avi_pcm_rate = bps; avi_pcm_total = avi.a_len * avi.a_ss;
+    }
+  }
+  return avi_pcm_rate && avi_pcm_total && (avi.sink || avi_bytes <= PCM_BASE / 2);
+}
+
 // Список роликов каталога (банк списка, страница 10) поверх кадра address.
 // true — выбран ролик (Enter, в том числе текущий): avi.cluster и avi.size
 // уже его (банк списка пишет их в копию AVI_FAR), avi_switch просит
@@ -525,17 +560,18 @@ bool avi_controls()
   pcm_live = 0; pcm_drop = 0; pcm_underruns = 0;
   avi_seek_pos = avi_seek_frame = avi_seek_audio = 0;
   // Разбор заголовка — в банке изображений: 1 — покадровый режим, 2 — сбой
-  // чтения. Звук идёт на GS, если драйвер загружен, а частота не выше частоты
-  // его прерываний: шаг фазы должен уместиться в 16 бит. Поток — с начала
-  // ролика: после выбора в списке он стоял в чужом файле.
+  // чтения. Куда идёт звук, решает он же (avi.sink: 1 — GS, 2 — ESP32, 0 —
+  // FT812). Поток — с начала ролика: после выбора в списке он стоял в чужом
+  // файле.
   if (!avi_rewind()) { fail(6); return true; }
   avi_far(AVI_OP_PROBE);
   available = avi.ok == 1;
   if (avi.ok == 2) fail(7);
-  pcm_gs = gs_loaded && avi_pcm_rate && avi_pcm_rate <= GS_INT_HZ;
+  if (available && avi.sink && !avi_sound()) available = 0;
+  pcm_gs = avi.sink;
   if (!avi_rewind()) { fail(6); return true; }
   if (!available) { avi_pcm_rate = 0; return view_failed != 0; }
-  if (avi_pcm_rate && pcm_gs)
+  if (avi_pcm_rate && pcm_gs == 1)
   {
     // Шаг фазового аккумулятора драйвера: rate/37500 в долях 1/65536.
     u16 step = avi_pcm_rate == GS_INT_HZ ? 0xFFFF :
@@ -669,7 +705,7 @@ bool avi_controls()
     }
     if (avi_pcm_rate)
     {
-      if (pcm_gs && pcm_live)
+      if (pcm_gs == 1 && pcm_live)
       {
         u32 at = avi_due(), now = pcm_drop + pcm_played;
         if (now < at && at - now < pcm_tick)

@@ -1,7 +1,10 @@
 // Дополнительный банк кода (страница 11 WMF, avi_aux.h): шаблон команд кадра
-// с HUD. Раньше его строил сам видеобанк; вынесен, чтобы освободить там место.
+// с HUD и клиент плеера звука ESP32 (esp.c) с его кольцом. Раньше шаблон
+// строил сам видеобанк; вынесен, чтобы освободить там место под звук ESP.
 
 #include "avi_aux.h"
+#include "esp.h"
+#include "esp.c"
 
 __at (AUX_HUD) u32 hud_cmd[AUX_HUD_SIZE / 4];
 
@@ -57,7 +60,8 @@ void hud_build(HUD_SHARED *p)
     {
       u16 x = sw < 800 ? sw - 68 : sw - 36;
       u16 y = sw < 800 ? hud_ty : hud_ty + 18;
-      ft_Text(x, y, 26, FT_OPT_RIGHTX, p->sound == 2 ? "GS" : "FT812 GS");
+      ft_Text(x, y, 26, FT_OPT_RIGHTX,
+              p->sound == 3 ? "ESP" : p->sound == 2 ? "GS" : "FT812 GS");
       if (p->sound == 1) ft_Number(x + 4, y, 26, 0, p->stage);
     }
     ft_Text(sw >> 1, hud_ty, 26, FT_OPT_CENTERX,
@@ -74,6 +78,7 @@ void hud_build(HUD_SHARED *p)
 void far_entry(u8 *p)
 {
   if (*p == HUD_OP_BUILD) hud_build((HUD_SHARED*)p);
+  else esp_entry((ESP_SHARED*)p);
 }
 
 // WC входит только в банк изображений (#8000); эти имена нужны шлюзам crt0.s.

@@ -48,7 +48,8 @@ AVI_FIELDS = {'_avi_pcm_rate': 2, '_avi_movi_start': 4, '_avi_movi_end': 8,
               '_avi_seek_frame': 40, '_avi_seek_audio': 44, '_avi_write': 48,
               '_avi_period': 52, '_avi_width': 56, '_avi_height': 58, '_avi_cluster': 60,
               '_avi_size': 64, '_avi_view_w': 68, '_avi_view_h': 70, '_avi_view_ta': 72,
-              '_avi_view_te': 76}
+              '_avi_view_te': 76, '_avi_sink': 80, '_avi_align': 81, '_avi_a_scale': 83,
+              '_avi_a_rate': 87, '_avi_a_len': 91, '_avi_a_ss': 95}
 
 
 def fit_view(width, height, screen=(1024, 768), half=False):
@@ -953,6 +954,10 @@ class IndexTests(unittest.TestCase):
     def build(self, data):
         m = Machine(data, bank='image')
         m.call('_avi_probe', limit=20000)
+        # Частоту и длину звука ставит видеобанк (avi_sound): у PCM8 — из strh.
+        if m.get('_avi_sink'):
+            m.set('_avi_pcm_rate', m.get('_avi_a_rate', 4), 2)
+            m.set('_avi_pcm_total', m.get('_avi_a_len', 4), 4)
         m.cpu.hl = m.s['_avi']
         m.call('_index_build', limit=200000)
         count = m.get('_index_count', 2)

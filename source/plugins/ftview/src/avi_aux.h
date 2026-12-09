@@ -20,7 +20,7 @@ typedef struct
 {
   u8 op;              // HUD_OP_BUILD
   u8 want;            // hud_want(): avi_paused + 1, бит 2 — панель видна
-  u8 sound;           // 0 — без звука, 1 — FT812 (с этапом GS), 2 — GS
+  u8 sound;           // 0 — без звука, 1 — FT812 (с этапом GS), 2 — GS, 3 — ESP
   u8 stage;           // этап отказа драйвера GS (ft_state >> 2 & 7)
   u16 scr_w, scr_h;   // экран режима
   u16 width, height;  // кадр ролика

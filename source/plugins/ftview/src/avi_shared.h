@@ -28,6 +28,15 @@ typedef struct
   // выбора в списке у банка изображений там остался бы прежний ролик.
   u32 size;
   LIST_VIEW view;     // AVI_OP_PROBE: кадр на экране режима
+  // Звук. AVI_OP_PROBE: sink 1 — дорожка есть, поля её strh (scale, rate,
+  // length, sample size) и WAVEFORMATEX в ESP_WFX. Решение видеобанка
+  // (avi_sound): sink — куда идёт звук (0 — FT812, 1 — GS, 2 — плеер ESP32),
+  // align — байтов в блоке (перемотка для ESP отбрасывает целые блоки: у
+  // ADPCM своё состояние в заголовке блока). Звук считается в байтах потока:
+  // у PCM8 байт — сэмпл.
+  u8 sink;
+  u16 align;
+  u32 a_scale, a_rate, a_len, a_ss;
 } AVI_SHARED;
 
 #define AVI_OP_SEEK 1     // точка входа для target (нули — с начала файла);

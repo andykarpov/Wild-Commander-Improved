@@ -884,12 +884,13 @@ u32 avi_position()
 bool avi_probe()
 {
   u32 ends[4], pos, id, size, end;
-  u8 depth = 0, video = 0, sound = 0, stream = 0, kind = 0, pcm_ok = 0, gs;
+  u8 depth = 0, video = 0, sound = 0, stream = 0, kind = 0;
   header_left = filesize; header_pos = header_size = 0;
   avi_period = avi_total = 0;
   avi_scale = avi_rate = 0;
   avi_width = avi_height = 0;
   avi_pcm_rate = 0; avi_pcm_total = 0;
+  memset(ESP_WFX, 0, 20);
   if (avi_word() != 0x46464952UL) return false; // RIFF
   size = avi_word();
   if (filesize < 12 || size < 4 || size > filesize - 8 ||
@@ -945,39 +946,35 @@ bool avi_probe()
       if (id == 0x73647561UL) // auds
       {
         sound = 1; kind = 1;
-        if (stream != 2 || size < 36) return false;
+        if (stream != 2 || size < 48) return false;
         avi_word(); avi_word(); avi_word(); avi_word(); // handler/flags/priority/initial
-        if (avi_word() != 1) return false; // scale: один PCM8-сэмпл
-        id = avi_word();
-        if (!id || id > 48000) return false;
-        avi_pcm_rate = id;
+        avi.a_scale = avi_word(); avi.a_rate = avi_word();
         if (avi_word()) return false; // общая нулевая временная шкала
-        avi_pcm_total = avi_word();
+        avi.a_len = avi_word();
+        avi_word(); avi_word(); // буфер, качество
+        avi.a_ss = avi_word();  // байтов в блоке
       }
     }
     else if (id == 0x66727473UL && kind && size >= 16) // audio strf/WAVEFORMAT
     {
-      // Только PCM (1): беззнаковые 8 бит моно (araw), байт на сэмпл. Его
-      // выводит ЦАП GS, а без GS — звуковой блок FT812 (после перевода в
-      // знаковый). Другой звук остаётся у штатного CMD_PLAYVIDEO.
-      if (avi_word() == 0x00010001UL && avi_word() == avi_pcm_rate &&
-          avi_word() == avi_pcm_rate && avi_word() == 0x00080001UL)
-        pcm_ok = 1;
+      // WAVEFORMATEX (до 20 байт: с cbSize и wSamplesPerBlock ADPCM) — в
+      // ESP_WFX первой страницы буфера: по нему видеобанк выбирает, куда
+      // пойдёт звук (avi_sound), и делает заголовок WAV потока ESP (esp.c).
+      u8 i;
+      for (i = 0; i < 20 && i < size; ++i) ESP_WFX[i] = header_byte();
     }
     end += size & 1;
     if (end > ends[depth]) return false;
     while (avi_position() < end && !view_failed) header_byte();
   }
   avi_bytes = ((u32)avi_width * avi_height * 2 + 3) & 0xFFFFFFFCUL;
-  // Звук пойдёт на GS, если драйвер загружен, а частота не выше частоты его
-  // прерываний: шаг фазы должен уместиться в 16 бит (то же решает видеобанк).
-  gs = gs_loaded && avi_pcm_rate && avi_pcm_rate <= GS_INT_HZ;
-  // Два RGB565-кадра, слово результата и 128 КиБ media FIFO не пересекаются.
-  // Кольцо FT812 лежит в RAM_G с #C0000; GS его не требует.
-  if (sound && (!pcm_ok || !avi_pcm_total || avi_scale != 1 ||
-                !avi_rate || avi_rate > 1000 ||
-                avi_bytes > (gs ? AVI_RESULT : PCM_BASE) / 2))
-  { avi_pcm_rate = 0; return false; }
+  // Куда идёт звук, решает видеобанк (avi_sound): здесь места нет. Два
+  // RGB565-кадра, слово результата и 128 КиБ media FIFO не пересекаются
+  // (кольцо FT812 с #C0000 проверяет он же).
+  avi.sink = sound;
+  if (sound && (avi_scale != 1 || !avi_rate || avi_rate > 1000 ||
+                avi_bytes > AVI_RESULT / 2))
+    return false;
   return !view_failed && video && avi_width && avi_height &&
          avi_total && avi_period >= 1000 && avi_period <= 10000000UL &&
          avi_bytes <= AVI_RESULT / 2;

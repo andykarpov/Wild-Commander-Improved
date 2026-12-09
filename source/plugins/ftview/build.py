@@ -159,8 +159,9 @@ def build(out):
                 continue
             if name in ('_CODE','_HOME'):
                 # Видеобанк держит шаблон HUD AVI в #BB80..#BCFF (hud_cmd),
-                # дополнительный банк строит его с #B800.
-                limit = {9: 0xBB80, 11: 0xB800}.get(number, 0xBD00)
+                # дополнительный банк строит его с #B800, перед ним кольцо ESP
+                # (#A400..#B7FF).
+                limit = {9: 0xBB80, 11: 0xA400}.get(number, 0xBD00)
                 assert 0x8006 <= addr and addr+size <= limit, (bank,name,addr,size)
             elif name == '_DATA':
                 assert addr == 0xBD00 and addr+size <= 0xBF80, (bank,name,addr,size)

@@ -14,6 +14,7 @@
 #include <wc_api.c>
 #include "avi_list.h"
 #include "avi_aux.h"
+#include "esp.h"
 #if !defined(FTVIEW_VIDEO_BANK) && !defined(FTVIEW_LIST_BANK)
 #include <esp32.c>
 #endif
@@ -79,6 +80,7 @@ __at (0xBFEC) u8 gs_loaded;
 // Для AVI VDAC2 инициализирует банк изображений: state_ft в битах 0..1,
 // биты 2..4 — этап отказа загрузки GS (gs_stage, 0 — драйвер работает),
 // бит 5 — точки режима вдвое шире своей высоты (режим 10),
+// бит 6 — есть плеер звука ESP32 (звук AVI может идти туда),
 // бит 7 — видеосреда WC уже изменена и требует восстановления.
 __at (0xBFED) u8 ft_state;
 // Экран режима FT812 (опция -mode в wc.ini, vdac2_init): видимый размер в
@@ -233,6 +235,13 @@ void view_cleanup()
 #ifdef FTVIEW_VIDEO_BANK
   // Драйвер GS отдаёт управление ПЗУ: иначе другие программы не получат
   // штатных команд GS. Выполняется и тогда, когда VDAC2 не найден.
+  // ESP32 держит до 512 КиБ потока: останавливаем его при любом выходе.
+  if (ft_state & 0x40)
+  {
+    wc_map_buffer(1);
+    ESP_FAR->op = ESP_STOP;
+    far_call(AUX_PAGE, ESP_FAR);
+  }
   if (gs_loaded)
   {
     (void)gs_data;  // непрочитанный ответ драйвера не должен задержать выход
@@ -869,6 +878,13 @@ void main_dispatch()
     {
       u8 ft = vdac2_init() ? 1 : 2;
       ft_state |= ft;
+      // Плеер звука ESP32 (ZiFi32): бит 6. Страница 1 в окне — от vdac2_init.
+      if (ft == 1)
+      {
+        ESP_FAR->op = ESP_DETECT;
+        far_call(AUX_PAGE, ESP_FAR);
+        if (ESP_FAR->ok) ft_state |= 0x40;
+      }
     }
     if (graphics_active) ft_state |= 0x80;
     wc_video_bank();

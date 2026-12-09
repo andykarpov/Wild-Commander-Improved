@@ -585,7 +585,8 @@ TESTS_CORE = [f'tests/core32_unreal/test_{n}.py' for n in (
     'wcini_version', 'boot_resources', 'filex_overlay', 'media_guard', 'sdzc_guard', 'spi_idle',
     'filex_abi', 'core32_regressions', 'allocator_wrap', 'io_failures', 'crash_paths',
     'filex_move', 'dir_reuse', 'filex_truncate', 'filex_chain', 'dates_api', 'filex_time',
-    'fat_stream_cache', 'overwrite_path', 'core_driver_fixes', 'sfn_alias')]
+    'fat_stream_cache', 'overwrite_path', 'core_driver_fixes', 'sfn_alias',
+    'panel_top_clamp', 'resident_call')]
 TESTS_RUNTIME = [f'tests/core32_unreal/test_{n}.py' for n in (
     'plugin_manager', 'wmf_dynamic', 'full_plugin_table')]
 

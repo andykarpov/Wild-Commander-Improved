@@ -13,6 +13,7 @@
 #include <build_id.h>
 #include <wc_api.c>
 #include "avi_list.h"
+#include "avi_aux.h"
 #if !defined(FTVIEW_VIDEO_BANK) && !defined(FTVIEW_LIST_BANK)
 #include <esp32.c>
 #endif
@@ -90,6 +91,8 @@ void wc_video_bank();
 // банк: шлюз _far_gate (crt0.s) берёт страницу возврата из C.
 #if defined(FTVIEW_VIDEO_BANK)
 #define BANK_PAGE 9
+#elif defined(FTVIEW_AUX_BANK)
+#define BANK_PAGE 11
 #elif defined(FTVIEW_LIST_BANK)
 #define BANK_PAGE 10
 #else
@@ -193,7 +196,11 @@ bool fifo_flush()
   return fifo_send((u8*)ft_ccmdb, count);
 }
 
-#ifdef FTVIEW_LIST_BANK
+#if defined(FTVIEW_AUX_BANK)
+// Дополнительный банк (страница 11, собирается и с FTVIEW_LIST_BANK: общая
+// часть та же, что у банка списка): шаблон HUD.
+#include "avi_aux.c"
+#elif defined(FTVIEW_LIST_BANK)
 // Банк списка роликов (страница 10): общие определения и обмен с FT812 выше,
 // остальное — только его (чтение каталога, окно выбора).
 #include "avi_list.c"

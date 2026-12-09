@@ -278,15 +278,6 @@ u16 avi_seconds(u32 frame)
   return frame * (avi_period / 1000) / 1000;
 }
 
-// Строка текста HUD: на 38 точек выше низа экрана режима (730 в 1024×768).
-u16 hud_ty;
-void avi_time(u16 x, u16 seconds)
-{
-  ft_Number(x, hud_ty, 26, FT_OPT_RIGHTX, seconds / 60);
-  ft_Text(x, hud_ty, 26, 0, ":");
-  ft_Number(x + 9, hud_ty, 26, 2, seconds % 60);
-}
-
 // Постоянная часть HUD вычисляется один раз на файл: размер и масштаб
 // картинки, шаг полосы и полное время.
 u16 hud_bar, hud_total;
@@ -313,7 +304,6 @@ u8 hud_want()
 }
 void avi_hud_init()
 {
-  hud_ty = scr_h - 38;
   hud_unit = avi_total / 1000 + 1;
   hud_bar = avi_total / hud_unit;
   hud_total = avi_seconds(avi_total);
@@ -326,62 +316,31 @@ void avi_hud_init()
 // 47 000 тактов. Шаблон (до ~330 байт со строкой звукового устройства) лежит
 // в свободном хвосте кода видеобанка #BB80..#BCFF: область DATA до #BF80
 // занята. Код не заходит на этот адрес — проверяет build.py, длину — тест.
+// Строит его дополнительный банк (avi_aux.c): в видеобанке нет места. Его
+// страница на миг встаёт в окно #C000, шаблон копируется сюда; потом в окне
+// снова первая страница буфера (кэш дальше отображают сами его читатели).
 __at (0xBB80) u32 hud_cmd[96];
 
 #define HUD_CMD hud_cmd
 u16 hud_len, hud_i_addr, hud_i_prog, hud_i_min, hud_i_sec;
 void avi_hud_build()
 {
-  ft_ccmd_start(HUD_CMD);
-  ft_Dlstart(); ft_Clear(1, 1, 1);
-  hud_i_addr = ft_ccmdp + 1;
-  ft_SetBitmap(0, FT_RGB565, avi_width, avi_height);
-  ft_BitmapSize(FT_BILINEAR, FT_BORDER, FT_BORDER, hud_w, hud_h);
-  ft_BitmapTransformA(hud_ta);
-  ft_BitmapTransformE(hud_te);
-  ft_Begin(FT_BITMAPS);
-  ft_Vertex2ii((scr_w - hud_w) / 2, (scr_h - hud_h) / 2, 0, 0);
-  if (hud_want() & 4)
-  {
-    // Виджеты/шрифт не должны наследовать матрицу масштабирования видео.
-    ft_BitmapTransformA(256); ft_BitmapTransformE(256);
-    // Полоса прокрутки и текст — поверх кадра, на полупрозрачной тёмной
-    // полосе: белый текст читается и на светлой картинке.
-    ft_ColorRGB(0, 0, 0); ft_ColorA(160);
-    ft_Begin(FT_RECTS);
-    ft_Vertex2f(0, (hud_ty - 30) << 4); ft_Vertex2f((scr_w - 1) << 4, (scr_h - 1) << 4);
-    ft_ColorA(255);
-    ft_ColorRGB(255, 255, 255);
-    hud_i_prog = ft_ccmdp + 3;
-    ft_Progress(24, hud_ty - 22, scr_w - 48, 12, FT_OPT_FLAT, 0, hud_bar);
-    hud_i_min = ft_ccmdp + 3;
-    ft_Number(80, hud_ty, 26, FT_OPT_RIGHTX, 0);
-    ft_Text(80, hud_ty, 26, 0, ":");
-    hud_i_sec = ft_ccmdp + 3;
-    ft_Number(89, hud_ty, 26, 2, 0);
-    avi_time(scr_w - 44, hud_total);
-    // Куда идёт звук. PCM8 без GS — номер этапа, на котором не загрузился
-    // его драйвер (gs_stage: 1 — карты нет, 2..5 — ответ ПЗУ или драйвера).
-    // Узкий экран (640: режимы 0..2 и 10): полная подсказка шрифтом 26 —
-    // 408 точек, до текущего времени слева ~11. Там подсказка короткая
-    // (236), а метка звука — в строке времени, слева от длительности.
-    if (avi_pcm_rate)
-    {
-      u16 x = scr_w < 800 ? scr_w - 68 : scr_w - 36;
-      u16 y = scr_w < 800 ? hud_ty : hud_ty + 18;
-      ft_Text(x, y, 26, FT_OPT_RIGHTX, pcm_gs ? "GS" : "FT812 GS");
-      if (!pcm_gs) ft_Number(x + 4, y, 26, 0, ft_state >> 2 & 7);
-    }
-    ft_Text(scr_w >> 1, hud_ty, 26, FT_OPT_CENTERX,
-            scr_w < 800 ?
-              (avi_paused ? "Paused: Space | Left/Right | Enter | Esc" :
-                            "Space | Left/Right | Home | Enter | Esc") :
-              (avi_paused ? "Paused: Space play | Left/Right seek | Enter list | Esc exit" :
-                            "Space pause | Left/Right seek | Home restart | Enter list | Esc exit"));
-  }
-  ft_Display(); ft_ccmd(FT_CCMD_SWAP);
-  hud_len = ft_ccmdp << 2;
-  hud_state = hud_want();
+  HUD_SHARED *p = HUD_FAR;
+  wc_map_buffer(1);
+  p->op = HUD_OP_BUILD;
+  p->want = hud_state = hud_want();
+  p->sound = avi_pcm_rate ? pcm_gs + 1 : 0;
+  p->stage = ft_state >> 2 & 7;
+  p->scr_w = scr_w; p->scr_h = scr_h;
+  p->width = avi_width; p->height = avi_height;
+  p->view = hud_v;
+  p->bar = hud_bar; p->total = hud_total;
+  far_call(AUX_PAGE, p);
+  hud_len = p->len; hud_i_addr = p->i_addr; hud_i_prog = p->i_prog;
+  hud_i_min = p->i_min; hud_i_sec = p->i_sec;
+  wc_map_buffer(AUX_PAGE);
+  memcpy(hud_cmd, (void*)(AUX_HUD + 0x4000), hud_len);
+  wc_map_buffer(1);
 }
 
 // Время и полоса на соседний кадр — приращениями, без четырёх делений на

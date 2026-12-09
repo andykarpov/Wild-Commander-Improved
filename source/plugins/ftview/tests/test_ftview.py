@@ -27,9 +27,9 @@ STUBS = ('_ft_write', '_ft_read', '_ft_rreg16', '_ft_rreg8', '_ft_rreg32',
 KERNEL_STUBS = {0x44A5: '@CURIT', 0x44D7: '@GIPAG', 0x4021: '@TLSTCAT'}
 # Банки кода в WMF: смещение секторного блока за заголовком, страница API 79
 # и физическая страница окна #8000 (PAGE2) в модели.
-BANK_OFFSET = {'image': 0, 'video': 16384, 'list': 32768}
-BANK_PAGE = {'image': 0x89, 'video': 0x92, 'list': 0x93}
-BANK_BY_NUMBER = {0: 'image', 9: 'video', 10: 'list'}
+BANK_OFFSET = {'image': 0, 'video': 16384, 'list': 32768, 'aux': 49152}
+BANK_PAGE = {'image': 0x89, 'video': 0x92, 'list': 0x93, 'aux': 0x94}
+BANK_BY_NUMBER = {0: 'image', 9: 'video', 10: 'list', 11: 'aux'}
 # ПЗУ FT812 для модели: ROM_FONTROOT и ширины символов шрифта 28 (сняты с
 # эмулятора Bridgetek) — по ним банк списка обрезает имена.
 FONT_ROOT = 0x201EE0
@@ -300,9 +300,18 @@ class Machine:
         self.api_calls.append(m.a)
         if m.a==0:
             page=m._Z80State__alt_af[1]
-            assert 1<=page<=8, ('Page outside WMF reservation',page)
-            self.banks[m.memory[0x6003]]=bytes(m.memory[0xC000:])
-            m.set_memory_block(0xC000,self.banks[0x89+page])
+            assert 1<=page<=8 or page in BANK_BY_NUMBER, ('Page outside WMF reservation',page)
+            if m.memory[0x6003] in self.banks:
+                self.banks[m.memory[0x6003]]=bytes(m.memory[0xC000:])
+            if page in BANK_BY_NUMBER:
+                # Страница банка кода в окне #C000 — только для чтения (шаблон
+                # HUD банка 11): не та, что сейчас в #8000.
+                bank=BANK_BY_NUMBER[page]
+                assert bank!=self.bank, ('Code bank in both windows',bank)
+                offset=512+BANK_OFFSET[bank]
+                m.set_memory_block(0xC000,self.pages.get(bank,self.binary[offset:offset+16384]))
+            else:
+                m.set_memory_block(0xC000,self.banks[0x89+page])
             m.memory[0x6003]=0x89+page
         elif m.a==0x30:
             count=m.b*512
@@ -454,6 +463,9 @@ class Machine:
             if m.pc==0x6006:self.api()
             elif m.pc in self.stubs:self.stub(self.stubs[m.pc])
             elif m.pc in watch:watch[m.pc]()
+            # Вызов WC последним действием функции (переход на API, а не
+            # CALL) возвращает прямо в конец: дальше исполнять нечего.
+            if m.pc==0x7000:return
         raise AssertionError(('Execution limit',name,hex(m.pc)))
 
 

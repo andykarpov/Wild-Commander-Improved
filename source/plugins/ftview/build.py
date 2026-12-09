@@ -122,11 +122,13 @@ def build(out):
         encoding='utf-8')
     banks = {}
     payloads = []
-    # Банк списка роликов (страница 10) — окно выбора по Enter в плеере.
-    for bank, number in (('image', 0), ('video', 9), ('list', 10)):
+    # Банк списка роликов (страница 10) — окно выбора по Enter в плеере;
+    # дополнительный банк (11, avi_aux.c) — шаблон HUD видеобанка.
+    for bank, number in (('image', 0), ('video', 9), ('list', 10), ('aux', 11)):
         (out/bank).mkdir(exist_ok=True)
         prefix = bank + '/'
-        define = {9: ['-DFTVIEW_VIDEO_BANK'], 10: ['-DFTVIEW_LIST_BANK']}.get(number, [])
+        define = {9: ['-DFTVIEW_VIDEO_BANK'], 10: ['-DFTVIEW_LIST_BANK'],
+                  11: ['-DFTVIEW_LIST_BANK', '-DFTVIEW_AUX_BANK']}.get(number, [])
         run([compiler, *common, *inc, *define, '-c', compiler_path(ROOT/'src/main.c'),
              '-o', prefix+'main.rel'])
         link = [compiler, *common, '--code-loc', '0x8006', '--data-loc', '0xBD00',
@@ -149,14 +151,16 @@ def build(out):
                            '_ret_iy':0xBFE4, '_filesize':0xBFE6, '_file_ext':0xBFEA,
                            '_call_type':0xBFEB, '_gs_loaded':0xBFEC, '_ft_state':0xBFED,
                            '_scr_w':0xBFEE, '_scr_h':0xBFF0,
-                           '_wc_video_bank':0xBF80, **({'_hud_cmd':0xBB80} if number == 9 else {})}.items():
+                           '_wc_video_bank':0xBF80, **({'_hud_cmd':{9: 0xBB80, 11: 0xB800}[number]}
+                                                    if number in (9, 11) else {})}.items():
             assert symbols[name] == addr, (bank,name,symbols[name])
         for name,(addr,size) in layout.items():
             if not size:
                 continue
             if name in ('_CODE','_HOME'):
-                # Видеобанк держит шаблон HUD AVI в #BB80..#BCFF (hud_cmd).
-                limit = 0xBB80 if number == 9 else 0xBD00
+                # Видеобанк держит шаблон HUD AVI в #BB80..#BCFF (hud_cmd),
+                # дополнительный банк строит его с #B800.
+                limit = {9: 0xBB80, 11: 0xB800}.get(number, 0xBD00)
                 assert 0x8006 <= addr and addr+size <= limit, (bank,name,addr,size)
             elif name == '_DATA':
                 assert addr == 0xBD00 and addr+size <= 0xBF80, (bank,name,addr,size)
@@ -191,12 +195,12 @@ def build(out):
         assert payloads[0][0x3FA7:0x3FC6] == other[0x3FA7:0x3FC6]
         # Вход #8003 ведёт в far_entry своего банка.
         assert payloads[0][3] == other[3] == 0xC3
-    run([compiler,*common,*inc,'-DN_BLK0=32','-DN_BLK9=32','-DN_BLK10=32',
+    run([compiler,*common,*inc,'-DN_BLK0=32','-DN_BLK9=32','-DN_BLK10=32','-DN_BLK11=32',
          compiler_path(ROOT/'src/wc_h.c'),'-o','header.hex'])
     hh = IntelHex(str(out/'header.hex'))
     header = bytes(hh.tobinarray(start=hh.minaddr(),end=hh.maxaddr()))
-    assert len(header) == 512 and header[34] == 11
-    assert header[36:44] == bytes([0,32,9,32,10,32,1,0])
+    assert len(header) == 512 and header[34] == 12
+    assert header[36:46] == bytes([0,32,9,32,10,32,11,32,1,0])
     binary = header+b''.join(payloads)
     (out/'FTVIEW.WMF').write_bytes(binary)
     shutil.copyfile(out/'video/ftview.map',out/'ftview.map')
